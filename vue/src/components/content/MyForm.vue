@@ -173,6 +173,9 @@ function set_video_id_and_video_detail(id) {
             </div>
 
             <div class="my-2">
+                <span class="badge text-bg-miku">2026-12</span> 修复评论区获取不完整
+            </div>
+            <div class="my-2">
                 <span class="badge text-bg-miku">2024-11</span> 新增检测用户是否完成评论+点赞+转发全部要求的功能: 允许过滤未完成3项的用户
             </div>
             <div class="my-2">
