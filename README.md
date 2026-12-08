@@ -52,6 +52,8 @@
 5. 然后创建一个B站小号登陆B站, 把账号使用的cookie字符串复制到 `cookie.txt` 文件内
 6. 项目的访问入口为api目录里的 `index.php` , 部署完成后就能通过 api路径访问 例子: https://www.abcd/api/index.php
 
+折叠评论和楼中楼补抓需要 64 位 PHP，以及支持 HTTP/2 的 cURL 扩展和 zlib。后端以访客身份访问 B 站 App 评论接口，无需配置 App 登录令牌。补抓未完成时，页面会提示名单可能不完整。
+
 ## 前端的部署方法
 1. 安装Nodejs+npm
 2. 在`vue`目录里打开命令行 运行 `npm install` 安装下载依赖文件

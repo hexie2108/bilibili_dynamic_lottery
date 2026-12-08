@@ -41,15 +41,21 @@ class Response_flusher
      * 输出文件
      *
      * @param resource $file
+     * @param bool $app_comments_incomplete
      * @return void
      */
-    public static function flush_file($file)
+    public static function flush_file($file, bool $app_comments_incomplete = false)
     {
         // 获取临时文件的元数据，包括文件路径
         $file_meta_data = stream_get_meta_data($file);
         $file_path = $file_meta_data['uri'];
 
         self::add_cors_header();
+        if ($app_comments_incomplete)
+        {
+            header('X-Comment-Warning: app-incomplete');
+            header('Access-Control-Expose-Headers: X-Comment-Warning');
+        }
 
         // 设置内容类型为 JSON
         header('Content-Type: application/json');

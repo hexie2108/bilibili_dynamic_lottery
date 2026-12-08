@@ -32,6 +32,7 @@
 
     const id_request = ref(0);
     const array_request_queue = reactive([]);
+    const incomplete_comments = ref(false);
 
 
     //判断是否要关闭 加载按钮
@@ -77,6 +78,7 @@
 
         //隐藏列表组件显示
         show_list.value = false;
+        incomplete_comments.value = false;
         //清空列表
         comment_list.length = 0;
         like_list.length = 0;
@@ -158,7 +160,10 @@
                 //定时检查请求进度
                 set_timeout_get_request_status();
             },
-            (response_data) => {
+            (response_data, response) => {
+                if (action === API_ENDPOINT.GET_COMMENT_LIST) {
+                    incomplete_comments.value = response.headers.get('X-Comment-Warning') === 'app-incomplete';
+                }
 
                 const array_user_model = response_data.map((element) => new User_Model(element));
 
@@ -532,9 +537,8 @@
                     <strong>评论</strong>+<strong>点赞</strong>+<strong>转发</strong> 的用户
 
                 </div>
-                <div class="my-2">
-                    <span class="badge text-bg-danger">注意</span> <strong>评论</strong> 加载只能读取到一级评论和回复评论的二级子评论,
-                    不包含回复二级子评论的三级子评论
+                <div v-if="incomplete_comments" class="my-2 alert alert-warning" role="alert">
+                    App 评论补抓未完成。已保留读取到的评论，名单可能缺少折叠评论或楼中楼回复。
                 </div>
                 <div class="my-2">
                     <span class="badge text-bg-danger">注意</span> <strong>点赞</strong> 和 <strong>转发</strong> 加载有数量限制,

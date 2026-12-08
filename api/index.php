@@ -84,7 +84,7 @@ try
             }
 
             $result = $comment_list_service->get_comment_list($id);
-            Response_flusher::flush_file($result);
+            Response_flusher::flush_file($result, $comment_list_service->app_comments_incomplete());
 
             break;
 
