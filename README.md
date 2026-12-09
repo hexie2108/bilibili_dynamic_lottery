@@ -56,7 +56,7 @@
 
 ## 前端的部署方法
 1. 安装Nodejs+npm
-2. 在`vue`目录里打开命令行 运行 `npm install` 安装下载依赖文件
+2. 在`vue`目录里打开命令行 运行 `npm ci` 安装下载依赖文件
 3. 重命名vue目录里的 `.env.example` 改成 `.env`
 4. 根据注释 修改 `.env` 文件里的变量数值
 5. 运行 `npm run dev` 可以本地调试前端项目
