@@ -43,20 +43,20 @@ function request_by_fetch(method, url, data, pre_callback, done_callback, fail_c
 
 
     fetch(url, fetchOptions)
-        .then(response => {
+        .then(async response => {
             if (!response.ok) {
                 throw new Error('Network response was not ok');
             }
-            return response.json();
+            return { data: await response.json(), response };
         })
-        .then(data => {
+        .then(({ data, response }) => {
             //如果回复里包含了code 并且不是200 
             if (data instanceof Object && data.code && data.code !== 200) {
                 //抛出错误
                 throw new Error(data.message);
             }
             if (is_function(done_callback)) {
-                done_callback(data);
+                done_callback(data, response);
             }
         })
         .catch(error => {

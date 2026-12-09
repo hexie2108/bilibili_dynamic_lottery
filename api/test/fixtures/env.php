@@ -1,0 +1,4 @@
+<?php
+
+define('SESSION_TIMEOUT', 3600);
+define('CUSTOM_PROXY_API_BILIBILI_DOMAIN', []);

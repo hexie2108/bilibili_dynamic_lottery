@@ -29,6 +29,14 @@ class Comment_List_Service extends Base_Service
      * @var int
      */
     private $comment_count = 0;
+    private bool $app_comments_incomplete = false;
+    private ?Bilibili_App_Replies $app_replies;
+
+    public function __construct($id_request = null, ?Bilibili_App_Replies $app_replies = null)
+    {
+        parent::__construct($id_request);
+        $this->app_replies = $app_replies;
+    }
 
     /**
      * 获取评论列表里的用户
@@ -40,6 +48,7 @@ class Comment_List_Service extends Base_Service
     {
         //关闭session写入, 避免锁会话
         Session_Cache::close_write();
+        $this->app_comments_incomplete = false;
 
         //设置 评论区ID 和 评论类型
         $this->set_comment_area_id_and_comment_type_id($id);
@@ -52,14 +61,16 @@ class Comment_List_Service extends Base_Service
         ];
 
 
-        // $global_array_reply = [];
         $continue_while_flag = true;
         //统计结果进度
         $result_count = 0;
+        $seen = [];
         // 创建一个临时文件用来储存结果
         $temp_result_file = tmpfile();
-        //首次写入
-        $first_write = true;
+        if ($temp_result_file === false)
+        {
+            throw new Exception('无法创建评论结果文件');
+        }
 
         do
         {
@@ -76,64 +87,25 @@ class Comment_List_Service extends Base_Service
                 $url = Bilibili_Api::use_custom_proxy_api_bilibili_domain($url);
 
                 $response = Curl_Manager::get_json($url, $query_data);
+                $this->check_is_triggered_bilibili_firewall($response);
                 $response_data = $response['data'] ?? null;
 
                 $cursor = $response_data['cursor'] ?? null;
                 throw_exception_if_is_null($cursor, '无法获取 cursor 数据');
-                $all_count = $cursor['all_count'] ?? 0;
-
-
                 //提取评论列表
-                $array_reply = $response_data['replies'] ?? null;
+                $array_reply = $response_data['replies'] ?? [];
                 //如果评论列表不存在
                 if (!is_array($array_reply))
                 {
-                    //检测是否触发了B站服务器风控
-                    $this->check_is_triggered_bilibili_firewall($response);
-
                     $url .= '?' . http_build_query($query_data);
                     //抛出错误 来增加错误计数
                     throw new Exception('无法获取评论列表: ' . $url . ' => ' . json_encode($response));
                 }
 
-                //如果是第一页, 并且评论数大于3, 但是只返回了3条评论, 说明COOKIE失效了
-                if($first_write && count($array_reply) === 3 && $all_count > 3){
-                    throw new Curl_response_exception('程序使用的COOKIE凭证已失效, 请通知管理员更新凭证, 或者通过右上角扫码登陆自己的B站账号来查询数据');
-                }
-
-                // $global_array_reply = array_merge($global_array_reply, $array_reply);
-
-                //把评论回复 转换成用户对象
-                $array_user_model = [];
-                foreach ($array_reply as $reply_comment)
-                {
-                    $model = User_Model::create_by_comment($reply_comment);
-
-                    $array_user_model[] = $model;
-
-                    //如果当前评论有子评论
-                    foreach ($model->array_replies as $child_reply_user_model)
-                    {
-                        //添加到主结果列表
-                        $array_user_model[] = $child_reply_user_model;
-                    }
-                    //清空子评论列表
-                    $model->array_replies = [];
-                }
-                //把结果数据写入临时文件
-                write_array_to_file($temp_result_file, $array_user_model, $first_write);
-                //累计结果数量
-                $result_count += count($array_user_model);
-                //不是空数组
-                if (count($array_user_model) > 0)
-                {
-                    $first_write = false;
-                }
-
-                //实时把请求进度更新在会话缓存里
-                $this->update_request_progress($result_count, $this->comment_count);
-
-                
+                // 网页仅返回三条时也继续补抓，因为其余评论可能已被折叠。
+                $pinned = $response_data['top_replies'] ?? [];
+                $batch = is_array($pinned) ? array_merge($array_reply, $pinned) : $array_reply;
+                $this->write_comment_batch($temp_result_file, $batch, $seen, $result_count);
 
                 //如果还有下一页
                 if ($cursor['is_end'] === false)
@@ -176,32 +148,66 @@ class Comment_List_Service extends Base_Service
         //持续循环直到有自定义错误抛出或者 触发结束循环的flag
         while ($continue_while_flag);
 
+        try
+        {
+            $app_replies = $this->app_replies ?? new Bilibili_App_Replies();
+            foreach ($app_replies->get_batches((int) $this->comment_area_id, (int) $this->comment_type) as $batch)
+            {
+                $this->write_comment_batch($temp_result_file, $batch, $seen, $result_count);
+            }
+        }
+        catch (Exception $error)
+        {
+            $this->app_comments_incomplete = true;
+            error_log($error->getMessage());
+        }
+
         write_end_array_to_file($temp_result_file);
 
         return $temp_result_file;
-
-        // $result = [];
-
-        // //把评论回复 转换成用户对象
-        // foreach ($global_array_reply as $reply_comment)
-        // {
-        //     $model = User_Model::create_by_comment($reply_comment);
-
-        //     $result[] = $model;
-
-        //     //如果当前评论有子评论
-        //     foreach ($model->array_replies as $child_reply_user_model)
-        //     {
-        //         //添加到主结果列表
-        //         $result[] = $child_reply_user_model;
-        //     }
-        //     //清空子评论列表
-        //     $model->array_replies = [];
-        // }
-
-        // return $result;
     }
 
+    public function app_comments_incomplete(): bool
+    {
+        return $this->app_comments_incomplete;
+    }
+
+    private function write_comment_batch($file, array $replies, array &$seen, int &$count): void
+    {
+        $models = [];
+        self::append_comment_models($replies, $seen, $models);
+        if ($models !== [])
+        {
+            write_array_to_file($file, array_values($models), $count === 0);
+            // 一整批转换完成后再登记 ID，避免页面重试时丢失只转换未写入的评论。
+            $seen += array_fill_keys(array_keys($models), true);
+            $count += count($models);
+        }
+        $this->update_request_progress($count, $this->comment_count);
+    }
+
+    private static function append_comment_models(array $replies, array $seen, array &$models): void
+    {
+        foreach ($replies as $reply)
+        {
+            if (!is_array($reply))
+            {
+                continue;
+            }
+            $id = $reply['rpid_str'] ?? $reply['rpid'] ?? null;
+            $children = $reply['replies'] ?? [];
+            if ($id && !isset($seen[$id]) && !isset($models[$id]))
+            {
+                unset($reply['replies']);
+                $reply['rpid'] = $reply['rpid'] ?? $id;
+                $models[$id] = User_Model::create_by_comment($reply);
+            }
+            if (is_array($children))
+            {
+                self::append_comment_models($children, $seen, $models);
+            }
+        }
+    }
 
     /**
      * 设置 评论区ID 和 评论类型
